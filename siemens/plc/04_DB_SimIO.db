@@ -1,0 +1,44 @@
+DATA_BLOCK "DB_SimIO"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+NON_RETAIN
+   STRUCT
+      Sensors : Struct   // Simulated field inputs (plant -> PLC). Replace with %I tags on real hardware
+         Temperature : Real;   // degC, from the process model
+         Humidity : Real;   // %
+         LightPct : Int;   // %
+         ObstacleRaw : Bool;   // Raw obstacle sensor (TRUE = obstacle in front)
+         SensorValid : Bool;   // FALSE = simulated DHT11 read error
+      END_STRUCT;
+      Actuators : Struct   // Simulated field outputs (PLC -> plant). Replace with %Q tags on real hardware
+         Relay : Bool;   // Fan/pump relay: TRUE = cooling
+         Buzzer : Bool;
+         LedRed : Bool;
+         LedGreen : Bool;
+      END_STRUCT;
+      Settings : Struct   // Process model parameters, can be changed online
+         TimeScale : Real := 1.0;   // 1.0 = real time, 5.0 = five times faster
+         AmbientTemp : Real := 32.0;   // degC the cell drifts to with the relay OFF (heat load)
+         CooledTemp : Real := 20.0;   // degC the cell drifts to with the relay ON (fan/pump running)
+         TauHeat : Real := 60.0;   // s, time constant while heating up (relay OFF)
+         TauCool : Real := 40.0;   // s, time constant while cooling (relay ON)
+         InitialTemp : Real := 24.0;   // degC at start-up and after Override.Reset
+         NominalLight : Int := 60;   // % light level when not overridden
+      END_STRUCT;
+      Override : Struct   // Manual overrides for testing from a watch table
+         Reset : Bool;   // TRUE = restart the model at InitialTemp (self-clearing)
+         TempEnable : Bool;   // TRUE = hold the model temperature at Temp
+         Temp : Real := 25.0;   // degC
+         HumEnable : Bool;
+         Hum : Real := 50.0;   // %
+         LightEnable : Bool;
+         Light : Int := 60;   // %
+         Obstacle : Bool;   // TRUE = obstacle in front of the sensor
+         SensorFault : Bool;   // TRUE = simulate a DHT11 read error
+      END_STRUCT;
+   END_STRUCT;
+
+
+BEGIN
+
+END_DATA_BLOCK

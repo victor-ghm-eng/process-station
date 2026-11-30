@@ -1,0 +1,44 @@
+// -----------------------------------------------------------------------------
+// OB30 "OB_Simulation" - body to PASTE (not an external source)
+// Create the OB by hand first: Add new block > Organization block >
+// Cyclic interrupt, language SCL, name OB_Simulation, number 30,
+// cyclic time 100000 us (100 ms). Then paste everything below this header
+// into the code area of the OB. CycleTime must match the OB30 cyclic time.
+// -----------------------------------------------------------------------------
+
+// =========================================================================
+// OB30 OB_Simulation - Process model, fixed 100 ms time step
+// -------------------------------------------------------------------------
+// The model runs in a cyclic interrupt so its time step is constant and
+// independent of the OB1 cycle time. Settings and overrides come from
+// DB_SimIO, so they can be changed online from a watch table.
+// =========================================================================
+
+REGION Process model
+    "iTempSim"(CoolerOn := "DB_SimIO".Actuators.Relay,
+               CycleTime := 0.1,
+               TimeScale := "DB_SimIO".Settings.TimeScale,
+               AmbientTemp := "DB_SimIO".Settings.AmbientTemp,
+               CooledTemp := "DB_SimIO".Settings.CooledTemp,
+               TauHeat := "DB_SimIO".Settings.TauHeat,
+               TauCool := "DB_SimIO".Settings.TauCool,
+               InitialTemp := "DB_SimIO".Settings.InitialTemp,
+               NominalLight := "DB_SimIO".Settings.NominalLight,
+               Reset := "DB_SimIO".Override.Reset,
+               Ovr_TempEnable := "DB_SimIO".Override.TempEnable,
+               Ovr_Temp := "DB_SimIO".Override.Temp,
+               Ovr_HumEnable := "DB_SimIO".Override.HumEnable,
+               Ovr_Hum := "DB_SimIO".Override.Hum,
+               Ovr_LightEnable := "DB_SimIO".Override.LightEnable,
+               Ovr_Light := "DB_SimIO".Override.Light,
+               Ovr_Obstacle := "DB_SimIO".Override.Obstacle,
+               Ovr_SensorFault := "DB_SimIO".Override.SensorFault,
+               Temperature => "DB_SimIO".Sensors.Temperature,
+               Humidity => "DB_SimIO".Sensors.Humidity,
+               LightPct => "DB_SimIO".Sensors.LightPct,
+               ObstacleRaw => "DB_SimIO".Sensors.ObstacleRaw,
+               SensorValid => "DB_SimIO".Sensors.SensorValid);
+    
+    // Reset is a one-shot: clear it once the model has restarted
+    "DB_SimIO".Override.Reset := FALSE;
+END_REGION

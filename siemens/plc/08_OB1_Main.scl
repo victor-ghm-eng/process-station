@@ -1,0 +1,35 @@
+ORGANIZATION_BLOCK "Main"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      Initial_Call : Bool;   // Initial call of this OB
+      Remanence : Bool;   // =True, if remanent data are available
+   END_VAR
+
+
+BEGIN
+	// =========================================================================
+	// OB1 Main - Process Station control
+	// -------------------------------------------------------------------------
+	// Reads the simulated field inputs (DB_SimIO.Sensors), runs the control
+	// logic, writes the field outputs (DB_SimIO.Actuators) and exchanges status
+	// and commands with the SCADA through DB_HMI (standard access, DB10).
+	// The process model runs separately in OB30 (100 ms, fixed time step).
+	// On real hardware only the DB_SimIO references change to %I / %Q tags.
+	// =========================================================================
+	
+	REGION Control logic
+	    "iProcessStation"(Temperature := "DB_SimIO".Sensors.Temperature,
+	                      Humidity := "DB_SimIO".Sensors.Humidity,
+	                      LightPct := "DB_SimIO".Sensors.LightPct,
+	                      ObstacleRaw := "DB_SimIO".Sensors.ObstacleRaw,
+	                      SensorValid := "DB_SimIO".Sensors.SensorValid,
+	                      Out_Relay => "DB_SimIO".Actuators.Relay,
+	                      Out_Buzzer => "DB_SimIO".Actuators.Buzzer,
+	                      Out_LedRed => "DB_SimIO".Actuators.LedRed,
+	                      Out_LedGreen => "DB_SimIO".Actuators.LedGreen,
+	                      Status => "DB_HMI".Status,
+	                      Command := "DB_HMI".Command);
+	END_REGION
+	
+END_ORGANIZATION_BLOCK

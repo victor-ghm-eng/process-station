@@ -1,0 +1,358 @@
+FUNCTION_BLOCK "FB_ProcessStation"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      Temperature : Real;   // degC, raw from the sensor (DHT11 in the Arduino version)
+      Humidity : Real;   // %, raw from the sensor
+      LightPct : Int;   // %, light level
+      ObstacleRaw : Bool;   // Raw obstacle sensor, TRUE = obstacle
+      SensorValid : Bool;   // FALSE = the sensor could not be read
+   END_VAR
+
+   VAR_OUTPUT 
+      Out_Relay : Bool;   // Relay output (fan/pump)
+      Out_Buzzer : Bool;   // Buzzer output
+      Out_LedRed : Bool;   // Red LED: alarm
+      Out_LedGreen : Bool;   // Green LED: no alarm
+      Status : "UDT_PS_Status";   // Status image for the SCADA (DB_HMI.Status)
+   END_VAR
+
+   VAR_IN_OUT 
+      Command : "UDT_PS_Command";   // Pulse commands from the SCADA (DB_HMI.Command), reset to 0 here
+   END_VAR
+
+   VAR 
+      setpoint : Real := 26.0;   // Active setpoint, degC (SP_INITIAL)
+      autoMode : Bool := TRUE;   // TRUE = AUTO, FALSE = MANUAL
+      running : Bool := TRUE;   // General RUN
+      relayState : Bool;   // Relay decided by the control logic
+      manualRelay : Bool;   // Relay requested in MANUAL
+      alarmLatched : Bool;   // High-temperature alarm, latched
+      alarmAck : Bool;   // Buzzer silenced with MUTE
+      pvTemp : Real;   // Last accepted temperature sample, degC
+      pvHum : Real;   // Last accepted humidity sample, %
+      sensorOK : Bool;   // Last sample was valid (dhtOk in the Arduino code)
+      obstacle : Bool;   // Obstacle with 1.5 s hold
+      initDone : Bool;   // FALSE until the first call
+      sampleTick : Bool;   // One-scan pulse every SAMPLE_PERIOD
+      buzzerEnable : Bool;   // Alarm active and not muted
+      buzzerEnablePrev : Bool;   // Previous value, to start the pattern with the buzzer ON
+      buzzerTick : Bool;   // One-scan pulse every 500 ms
+      buzzerPhase : Bool;   // Buzzer on/off phase
+      testStep : Int;   // 0 = idle, 1 = relay, 2 = buzzer, 3 = red LED, 4 = green LED
+      heartbeatTick : Bool;   // One-scan pulse every second
+      heartbeat : UInt;   // Heartbeat counter
+      lastEvent : Int;   // Last event code (see EV_* constants)
+      tonSample : TON_TIME;   // Sensor sampling period
+      tofObstacle : TOF_TIME;   // Obstacle hold time
+      tonBuzzer : TON_TIME;   // Buzzer on/off pattern
+      tonTest : TON_TIME;   // Duration of each output test step
+      tonHeartbeat : TON_TIME;   // Heartbeat period
+   END_VAR
+
+   VAR_TEMP 
+      alarmCondition : Bool;   // T > SP + ALARM_MARGIN with a valid reading
+      humGlitch : Bool;   // Humidity sample rejected by the DHT11 filter
+   END_VAR
+
+   VAR CONSTANT 
+      SP_MIN : Real := 10.0;   // degC
+      SP_MAX : Real := 50.0;   // degC
+      HYSTERESIS : Real := 0.5;   // degC, relay switches off at SP - HYSTERESIS
+      ALARM_MARGIN : Real := 3.0;   // degC, alarm when T > SP + ALARM_MARGIN
+      SAMPLE_PERIOD : Time := T#2S;   // DHT11 read period of the original
+      OBSTACLE_HOLD : Time := T#1500MS;   // Obstacle stays visible for 1.5 s
+      BUZZER_HALF_PERIOD : Time := T#500MS;   // 0.5 s on / 0.5 s off
+      TEST_STEP_TIME : Time := T#1S;   // Each output is tested for 1 s
+      HEARTBEAT_PERIOD : Time := T#1S;   // Same rate as the old JSON frame
+      EV_NONE : Int := 0;
+      EV_SP_CHANGED : Int := 1;   // Setpoint changed
+      EV_MODE_AUTO : Int := 2;   // Mode set to AUTO
+      EV_MODE_MANUAL : Int := 3;   // Mode set to MANUAL
+      EV_RELAY_ON : Int := 4;   // Manual relay ON
+      EV_RELAY_OFF : Int := 5;   // Manual relay OFF
+      EV_RELAY_REJECTED : Int := 6;   // Relay command ignored: switch to MANUAL first
+      EV_RESET_DONE : Int := 7;   // Alarm cleared
+      EV_RESET_REJECTED : Int := 8;   // Reset not possible: T is still above SP + 3
+      EV_RESET_NO_ALARM : Int := 9;   // Reset with no alarm active
+      EV_MUTE_DONE : Int := 10;   // Buzzer silenced, alarm stays latched
+      EV_MUTE_NO_ALARM : Int := 11;   // Mute with no alarm active
+      EV_RUN : Int := 12;   // General RUN
+      EV_STOP : Int := 13;   // General STOP
+      EV_TEST_START : Int := 14;   // Output test started
+      EV_TEST_DONE : Int := 15;   // Output test finished
+      EV_ALARM_RAISED : Int := 16;   // High-temperature alarm raised
+      EV_SENSOR_FAULT : Int := 17;   // Sensor read error
+      EV_INVALID_CMD : Int := 18;   // Command register written with an unknown value
+   END_VAR
+
+
+BEGIN
+	// =========================================================================
+	// FB_ProcessStation - Control logic of the Process Station
+	// -------------------------------------------------------------------------
+	// Port of process_station.ino (Arduino UNO) to an S7-1500. Same scan order
+	// as loop(): sensor sampling, commands, control logic, outputs.
+	//   AUTO:   relay (fan/pump, cooling) ON when T > SP, OFF when T <= SP - 0.5,
+	//           held in between (hysteresis). Forced OFF if the sensor fails.
+	//   MANUAL: relay follows the manual command (HR22 / Command.Relay).
+	//   STOP:   relay always OFF, the manual command is cleared.
+	//   ALARM:  latched when T > SP + 3 with a valid reading. MUTE silences the
+	//           buzzer only. RESET clears it only once T <= SP + 3.
+	//   LEDs:   red = alarm, green = no alarm. Buzzer 0.5 s on / 0.5 s off.
+	// Commands are pulses, like the old Modbus registers HR20-HR26: any value
+	// <> 0 is processed once and the register is written back to 0.
+	// =========================================================================
+	
+	REGION Sensor sampling (every 2 s, like the DHT11 read)
+	    #tonSample(IN := NOT #sampleTick,
+	               PT := #SAMPLE_PERIOD);
+	    #sampleTick := #tonSample.Q;
+	    
+	    // Sample on the first call too, so the station does not wait 2 s
+	    IF #sampleTick OR NOT #initDone THEN
+	        // Original filter: odd DHT11 humidity jumps (below 20 % or more
+	        // than 15 % from the last value) discard the whole sample
+	        #humGlitch := #sensorOK AND ((#Humidity < 20.0) OR (ABS(#Humidity - #pvHum) > 15.0));
+	        
+	        IF NOT #SensorValid THEN
+	            IF #sensorOK OR NOT #initDone THEN
+	                #lastEvent := #EV_SENSOR_FAULT;
+	            END_IF;
+	            #sensorOK := FALSE;
+	        ELSIF NOT #humGlitch THEN
+	            #sensorOK := TRUE;
+	            #pvTemp := #Temperature;
+	            #pvHum := #Humidity;
+	        END_IF;
+	    END_IF;
+	    #initDone := TRUE;
+	    
+	    // Obstacle: held for 1.5 s after the sensor releases, so it is visible
+	    #tofObstacle(IN := #ObstacleRaw,
+	                 PT := #OBSTACLE_HOLD);
+	    #obstacle := #tofObstacle.Q;
+	END_REGION
+	
+	REGION Commands from the SCADA (pulses, self-reset)
+	    // HR20 - Setpoint. 0.0 means "no command", so 0.0 cannot be written as a
+	    // setpoint (it would be clamped to SP_MIN anyway)
+	    IF #Command.Setpoint <> 0.0 THEN
+	        #setpoint := LIMIT(MN := #SP_MIN, IN := #Command.Setpoint, MX := #SP_MAX);
+	        #lastEvent := #EV_SP_CHANGED;
+	        #Command.Setpoint := 0.0;
+	    END_IF;
+	    
+	    // HR21 - Mode: 1 = AUTO, 2 = MANUAL. The manual relay starts from the
+	    // current relay state, so switching mode does not make the relay jump
+	    IF #Command.Mode <> 0 THEN
+	        CASE #Command.Mode OF
+	            1:
+	                #autoMode := TRUE;
+	                #manualRelay := #relayState;
+	                #lastEvent := #EV_MODE_AUTO;
+	            2:
+	                #autoMode := FALSE;
+	                #manualRelay := #relayState;
+	                #lastEvent := #EV_MODE_MANUAL;
+	            ELSE
+	                #lastEvent := #EV_INVALID_CMD;
+	        END_CASE;
+	        #Command.Mode := 0;
+	    END_IF;
+	    
+	    // HR22 - Relay: 1 = ON, 2 = OFF, only accepted in MANUAL
+	    IF #Command.Relay <> 0 THEN
+	        IF (#Command.Relay <> 1) AND (#Command.Relay <> 2) THEN
+	            #lastEvent := #EV_INVALID_CMD;
+	        ELSIF #autoMode THEN
+	            #lastEvent := #EV_RELAY_REJECTED;
+	        ELSIF #Command.Relay = 1 THEN
+	            #manualRelay := TRUE;
+	            #lastEvent := #EV_RELAY_ON;
+	        ELSE
+	            #manualRelay := FALSE;
+	            #lastEvent := #EV_RELAY_OFF;
+	        END_IF;
+	        #Command.Relay := 0;
+	    END_IF;
+	    
+	    // HR23 - Alarm reset: only clears the alarm once the condition is gone
+	    IF #Command.Reset <> 0 THEN
+	        IF #Command.Reset <> 1 THEN
+	            #lastEvent := #EV_INVALID_CMD;
+	        ELSIF NOT #alarmLatched THEN
+	            #lastEvent := #EV_RESET_NO_ALARM;
+	        ELSIF #sensorOK AND (#pvTemp > #setpoint + #ALARM_MARGIN) THEN
+	            #lastEvent := #EV_RESET_REJECTED;
+	        ELSE
+	            #alarmLatched := FALSE;
+	            #alarmAck := FALSE;
+	            #lastEvent := #EV_RESET_DONE;
+	        END_IF;
+	        #Command.Reset := 0;
+	    END_IF;
+	    
+	    // HR24 - Mute: silences the buzzer, the alarm stays latched
+	    IF #Command.Mute <> 0 THEN
+	        IF #Command.Mute <> 1 THEN
+	            #lastEvent := #EV_INVALID_CMD;
+	        ELSIF NOT #alarmLatched THEN
+	            #lastEvent := #EV_MUTE_NO_ALARM;
+	        ELSE
+	            #alarmAck := TRUE;
+	            #lastEvent := #EV_MUTE_DONE;
+	        END_IF;
+	        #Command.Mute := 0;
+	    END_IF;
+	    
+	    // HR25 - Run: 1 = RUN, 2 = STOP. STOP also clears the manual relay
+	    IF #Command.Run <> 0 THEN
+	        CASE #Command.Run OF
+	            1:
+	                #running := TRUE;
+	                #lastEvent := #EV_RUN;
+	            2:
+	                #running := FALSE;
+	                #manualRelay := FALSE;
+	                #lastEvent := #EV_STOP;
+	            ELSE
+	                #lastEvent := #EV_INVALID_CMD;
+	        END_CASE;
+	        #Command.Run := 0;
+	    END_IF;
+	    
+	    // HR26 - Output test. Ignored while a test is already running
+	    IF #Command.Test <> 0 THEN
+	        IF #Command.Test <> 1 THEN
+	            #lastEvent := #EV_INVALID_CMD;
+	        ELSIF #testStep = 0 THEN
+	            #testStep := 1;
+	            #lastEvent := #EV_TEST_START;
+	        END_IF;
+	        #Command.Test := 0;
+	    END_IF;
+	END_REGION
+	
+	REGION Control logic (controlLogic() in the Arduino code)
+	    // Alarm latches if T > SP + 3. A new alarm cancels a previous MUTE
+	    #alarmCondition := #sensorOK AND (#pvTemp > #setpoint + #ALARM_MARGIN);
+	    IF #alarmCondition AND NOT #alarmLatched THEN
+	        #alarmLatched := TRUE;
+	        #alarmAck := FALSE;
+	        #lastEvent := #EV_ALARM_RAISED;
+	    END_IF;
+	    
+	    IF NOT #running THEN
+	        #relayState := FALSE;                   // General stop: relay always OFF
+	    ELSIF #autoMode THEN
+	        IF NOT #sensorOK THEN
+	            #relayState := FALSE;               // No reliable reading: fail-safe
+	        ELSIF #pvTemp > #setpoint THEN
+	            #relayState := TRUE;
+	        ELSIF #pvTemp <= #setpoint - #HYSTERESIS THEN
+	            #relayState := FALSE;
+	        END_IF;                                 // In between: hold (hysteresis)
+	    ELSE
+	        #relayState := #manualRelay;
+	    END_IF;
+	END_REGION
+	
+	REGION Buzzer pattern (0.5 s on / 0.5 s off while the alarm is not muted)
+	    #buzzerEnable := #alarmLatched AND NOT #alarmAck;
+	    #tonBuzzer(IN := #buzzerEnable AND NOT #buzzerTick,
+	               PT := #BUZZER_HALF_PERIOD);
+	    #buzzerTick := #tonBuzzer.Q;
+	    
+	    IF NOT #buzzerEnable THEN
+	        #buzzerPhase := FALSE;
+	    ELSIF NOT #buzzerEnablePrev THEN
+	        #buzzerPhase := TRUE;                   // Start with the buzzer ON
+	    ELSIF #buzzerTick THEN
+	        #buzzerPhase := NOT #buzzerPhase;
+	    END_IF;
+	    #buzzerEnablePrev := #buzzerEnable;
+	END_REGION
+	
+	REGION Output test sequence (relay, buzzer, red LED, green LED, 1 s each)
+	    // Non-blocking version of testOutputs(): the rest of the program and the
+	    // heartbeat keep running during the test
+	    IF #testStep > 0 THEN
+	        #tonTest(IN := TRUE,
+	                 PT := #TEST_STEP_TIME);
+	        IF #tonTest.Q THEN
+	            #tonTest(IN := FALSE,
+	                     PT := #TEST_STEP_TIME);   // Restart the timer for the next step
+	            #testStep := #testStep + 1;
+	            IF #testStep > 4 THEN
+	                #testStep := 0;
+	                #lastEvent := #EV_TEST_DONE;
+	            END_IF;
+	        END_IF;
+	    ELSE
+	        #tonTest(IN := FALSE,
+	                 PT := #TEST_STEP_TIME);
+	    END_IF;
+	END_REGION
+	
+	REGION Physical outputs (updateOutputs() in the Arduino code)
+	    IF #testStep > 0 THEN
+	        // During the test only the output under test is ON
+	        #Out_Relay := (#testStep = 1);
+	        #Out_Buzzer := (#testStep = 2);
+	        #Out_LedRed := (#testStep = 3);
+	        #Out_LedGreen := (#testStep = 4);
+	    ELSE
+	        #Out_Relay := #relayState;
+	        #Out_Buzzer := #buzzerPhase;
+	        #Out_LedRed := #alarmLatched;
+	        #Out_LedGreen := NOT #alarmLatched;
+	    END_IF;
+	END_REGION
+	
+	REGION Heartbeat (+1 per second, 16-bit wrap like HR10)
+	    #tonHeartbeat(IN := NOT #heartbeatTick,
+	                  PT := #HEARTBEAT_PERIOD);
+	    #heartbeatTick := #tonHeartbeat.Q;
+	    IF #heartbeatTick THEN
+	        IF #heartbeat >= 65535 THEN
+	            #heartbeat := 0;
+	        ELSE
+	            #heartbeat := #heartbeat + 1;
+	        END_IF;
+	    END_IF;
+	END_REGION
+	
+	REGION Status image for the SCADA (same content as the old JSON frame)
+	    // The old gateway published 0 for T and H when the reading was invalid
+	    IF #sensorOK THEN
+	        #Status.Temperature := #pvTemp;
+	        #Status.Humidity := REAL_TO_INT(#pvHum);
+	    ELSE
+	        #Status.Temperature := 0.0;
+	        #Status.Humidity := 0;
+	    END_IF;
+	    #Status.Light := #LightPct;
+	    #Status.Setpoint := #setpoint;
+	    #Status.Heartbeat := #heartbeat;
+	    #Status.LastEvent := #lastEvent;
+	    #Status.Obstacle := #obstacle;
+	    #Status.Relay := #relayState;
+	    #Status.ModeAuto := #autoMode;
+	    #Status.Alarm := #alarmLatched;
+	    #Status.Running := #running;
+	    #Status.SensorOK := #sensorOK;
+	    #Status.AlarmMuted := #alarmLatched AND #alarmAck;
+	    #Status.TestActive := (#testStep > 0);
+	    #Status.OutRelay := #Out_Relay;
+	    #Status.OutBuzzer := #Out_Buzzer;
+	    #Status.OutLedRed := #Out_LedRed;
+	    #Status.OutLedGreen := #Out_LedGreen;
+	    #Status.Reserved := 0;
+	    // Trigger word for the WinCC Comfort discrete alarms (Comfort needs a
+	    // Word/Int trigger tag, not a Bool): bit 0 = high temperature, bit 1 = sensor fault
+	    #Status.AlarmWord.%X0 := #Status.Alarm;
+	    #Status.AlarmWord.%X1 := NOT #Status.SensorOK;
+	END_REGION
+	
+END_FUNCTION_BLOCK

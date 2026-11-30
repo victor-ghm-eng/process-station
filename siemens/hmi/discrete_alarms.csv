@@ -1,0 +1,3 @@
+id,name,alarm_text,alarm_class,trigger_tag,trigger_bit,plc_source
+1,ALM_HighTemp,High temperature alarm (T > SP + 3),Errors,DB_HMI_Status_AlarmWord,0,"""DB_HMI"".Status.Alarm"
+2,ALM_SensorFault,Sensor fault,Errors,DB_HMI_Status_AlarmWord,1,"NOT ""DB_HMI"".Status.SensorOK"

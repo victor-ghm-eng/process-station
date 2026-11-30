@@ -1,0 +1,20 @@
+﻿code,hmi_text,meaning
+0,(none),No event yet / idle
+1,Setpoint changed,A new setpoint was accepted and clamped to 10..50 degC
+2,Mode AUTO,Mode set to AUTO
+3,Mode MANUAL,Mode set to MANUAL
+4,Manual relay ON,Relay commanded ON in MANUAL
+5,Manual relay OFF,Relay commanded OFF in MANUAL
+6,Relay rejected,Relay command ignored; switch to MANUAL first
+7,Alarm reset done,Latched alarm was cleared
+8,Reset rejected,Reset not possible: temperature is still above SP + 3
+9,Reset with no alarm,Reset received while no alarm was active
+10,Buzzer muted,Buzzer silenced; alarm stays latched
+11,Mute with no alarm,Mute received while no alarm was active
+12,RUN,General RUN
+13,STOP,General STOP
+14,Output test started,Output test sequence started
+15,Output test finished,Output test sequence finished
+16,High-temperature alarm,Latched alarm raised (T > SP + 3 with a valid reading)
+17,Sensor fault,Temperature/humidity sensor read error
+18,Invalid command,A command register was written with an unknown value

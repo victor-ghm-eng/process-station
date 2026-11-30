@@ -10,6 +10,21 @@ Demo video: [Watch the demo on YouTube](https://youtu.be/0CmcolezmKc)
 
 Technical report (PDF): [docs/Process_Station_Report.pdf](docs/Process_Station_Report.pdf)
 
+## Editions
+
+| Edition | Controller | HMI / SCADA | Folder | Report |
+|---|---|---|---|---|
+| Original (hardware) | Arduino UNO, Node-RED Modbus TCP gateway | Ignition Maker 8.3.10 Perspective | `arduino/`, `node-red/`, `ignition/` | [docs/Process_Station_Report.pdf](docs/Process_Station_Report.pdf) |
+| Siemens (simulated) | S7-1500 CPU 1511-1 PN in S7-PLCSIM V20, SCL | WinCC Comfort TP1500 in WinCC Runtime Advanced | [`siemens/`](siemens/README.md) | [docs/Process_Station_Siemens_Report.pdf](docs/Process_Station_Siemens_Report.pdf) |
+
+### Siemens edition
+
+The same control logic, ported to a Siemens S7-1500 in S7-PLCSIM V20 and operated from a WinCC Comfort HMI, all in one TIA Portal V20 project. It is a 100 % Siemens stack and fully simulated: a first-order process model in a 100 ms cyclic interrupt (OB30) replaces the sensors, and a simulated I/O DB stands in for the field wiring. The PLC keeps the same behaviour and the same pulse-command contract as the Modbus register map: alarm latched at T > SP + 3 °C, MUTE without clearing the alarm, RESET only once T is back within the limit, relay commands only in MANUAL, and a 4 s output test.
+
+![Siemens edition architecture](docs/img/siemens/architecture_siemens.png)
+
+SCL sources, import order, HMI configuration notes and limitations: [siemens/README.md](siemens/README.md).
+
 ## Problem
 
 I wanted to practise, on hardware I could build at a desk, the same chain of tasks an automation engineer handles on a commissioning job: local control that stays safe if the supervisor is offline, a standard industrial protocol with a documented register map, a scalable tag model, alarm management, historisation, and an HMI designed with some discipline rather than a colourful dashboard.
@@ -138,7 +153,13 @@ The English technical report covers architecture, firmware, the register map, th
 
 [docs/Process_Station_Report.pdf](docs/Process_Station_Report.pdf)
 
+The Siemens edition has its own report, covering the S7-1500 program, the simulated process, the WinCC Comfort HMI and the differences from the hardware edition:
+
+[docs/Process_Station_Siemens_Report.pdf](docs/Process_Station_Siemens_Report.pdf)
+
 ## How to reproduce
+
+The steps below rebuild the original hardware edition. The Siemens edition is rebuilt from [siemens/README.md](siemens/README.md) in TIA Portal V20, with S7-PLCSIM V20 and WinCC Runtime Advanced.
 
 You will need an Arduino UNO (or compatible) wired as in the report, a PC with Node-RED, and a non-commercial Ignition Maker Edition 8.3 licence.
 
@@ -182,14 +203,14 @@ A full Gateway backup is not included, on purpose: it would carry machine-specif
 
 ## Next steps
 
-- Port the control logic to function blocks on a Siemens S7-1500 in PLCSIM (TIA Portal V20) and connect Ignition to that controller, leaving the SCADA layer in place.
+- Done in the Siemens edition (see [siemens/](siemens/README.md)). Connecting Ignition to the S7-1500 would need S7-PLCSIM Advanced.
 - An ESP32 version with a native Modbus TCP server and the same register map.
 - Heartbeat supervision in Ignition, and recorded evidence for the sensor-fault and link-loss tests.
 - Preparation for the Inductive Automation Ignition Core certification.
 
 ## Licence
 
-The firmware, the Node-RED flow and the Ignition exports are released under the [MIT License](LICENSE). The technical report and the screenshots are project documentation by the author; the Ignition platform itself remains licensed by Inductive Automation.
+The firmware, the Node-RED flow, the Ignition exports and the Siemens SCL sources are released under the [MIT License](LICENSE). The technical reports and the screenshots are project documentation by the author. The Ignition platform itself remains licensed by Inductive Automation. TIA Portal, S7-PLCSIM and WinCC remain licensed by Siemens.
 
 ## Repository layout
 
@@ -202,6 +223,11 @@ ignition/device_ProcessStation/             Modbus TCP device settings (referenc
 ignition/ProcessStation_project_export.zip  Perspective project (gateway import)
 ignition/project_ProcessStation/            Same project, as a folder
 ignition/README.md                          Import notes
+siemens/plc/                                SCL external sources (S7-1500, TIA Portal V20)
+siemens/hmi/                                WinCC Comfort tags, alarms, button events, notes
+siemens/README.md                           Siemens edition overview and how to run it
 docs/Process_Station_Report.pdf             English technical report
+docs/Process_Station_Siemens_Report.pdf     Siemens edition technical report
 docs/img/                                   Architecture diagram and screenshots
+docs/img/siemens/                           Siemens edition architecture and screenshots
 ```

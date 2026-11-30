@@ -1,0 +1,10 @@
+button,event,function,tag,value
+START,Press,SetTag,DB_HMI_Command_Run,1
+STOP,Press,SetTag,DB_HMI_Command_Run,2
+MUTE,Press,SetTag,DB_HMI_Command_Mute,1
+RESET,Press,SetTag,DB_HMI_Command_Reset,1
+AUTO,Press,SetTag,DB_HMI_Command_Mode,1
+MANUAL,Press,SetTag,DB_HMI_Command_Mode,2
+RELAY ON,Press,SetTag,DB_HMI_Command_Relay,1
+RELAY OFF,Press,SetTag,DB_HMI_Command_Relay,2
+TEST,Press,SetTag,DB_HMI_Command_Test,1
