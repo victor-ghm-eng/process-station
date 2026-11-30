@@ -8,6 +8,8 @@
 *.db
 *.sqlite
 *.sqlite3
+# TIA Portal external sources use .db. They are program blocks, not local databases.
+!siemens/plc/*.db
 
 # Secrets, credentials and local machine state
 .env

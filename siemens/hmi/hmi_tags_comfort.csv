@@ -1,0 +1,28 @@
+hmi_tag,data_type,plc_tag,access_mode,acquisition_cycle,direction,screen_use,comment
+DB_HMI_Status_Temperature,Real,"""DB_HMI"".Status.Temperature",symbolic access,100 ms,PLC -> HMI,"Temperature bar, I/O field, trend curve T",Process temperature in degC; 0.0 while SensorOK = FALSE
+DB_HMI_Status_Humidity,Int,"""DB_HMI"".Status.Humidity",symbolic access,500 ms,PLC -> HMI,Humidity bar and I/O field,Relative humidity in %; 0 while SensorOK = FALSE
+DB_HMI_Status_Light,Int,"""DB_HMI"".Status.Light",symbolic access,500 ms,PLC -> HMI,Light bar and I/O field,Light level in % (0..100)
+DB_HMI_Status_Setpoint,Real,"""DB_HMI"".Status.Setpoint",symbolic access,100 ms,PLC -> HMI,"SP output field, trend curve SP",Active setpoint in degC
+DB_HMI_Status_Heartbeat,UInt,"""DB_HMI"".Status.Heartbeat",symbolic access,500 ms,PLC -> HMI,(not on the Overview screen),"+1 every second, wraps 65535 -> 0"
+DB_HMI_Status_LastEvent,Int,"""DB_HMI"".Status.LastEvent",symbolic access,500 ms,PLC -> HMI,(not on the Overview screen),"Last event code 0..18, see last_event_codes.csv"
+DB_HMI_Status_Obstacle,Bool,"""DB_HMI"".Status.Obstacle",symbolic access,500 ms,PLC -> HMI,OBSTACLE indicator,Obstacle detected (held 1.5 s)
+DB_HMI_Status_Relay,Bool,"""DB_HMI"".Status.Relay",symbolic access,500 ms,PLC -> HMI,RELAY indicator,"Logical relay state (fan/pump, cooling)"
+DB_HMI_Status_ModeAuto,Bool,"""DB_HMI"".Status.ModeAuto",symbolic access,500 ms,PLC -> HMI,AUTO indicator,"TRUE = AUTO, FALSE = MANUAL"
+DB_HMI_Status_Alarm,Bool,"""DB_HMI"".Status.Alarm",symbolic access,100 ms,PLC -> HMI,ALARM indicator,Latched high-temperature alarm (T > SP + 3)
+DB_HMI_Status_Running,Bool,"""DB_HMI"".Status.Running",symbolic access,500 ms,PLC -> HMI,RUN indicator,General RUN (FALSE = STOP)
+DB_HMI_Status_SensorOK,Bool,"""DB_HMI"".Status.SensorOK",symbolic access,500 ms,PLC -> HMI,SENSOR OK indicator,Temperature/humidity reading valid
+DB_HMI_Status_AlarmMuted,Bool,"""DB_HMI"".Status.AlarmMuted",symbolic access,500 ms,PLC -> HMI,MUTED indicator,Alarm latched and buzzer silenced
+DB_HMI_Status_TestActive,Bool,"""DB_HMI"".Status.TestActive",symbolic access,500 ms,PLC -> HMI,TEST indicator,Output test sequence running (4 s)
+DB_HMI_Status_OutRelay,Bool,"""DB_HMI"".Status.OutRelay",symbolic access,500 ms,PLC -> HMI,(optional),"Physical relay output, includes the output test"
+DB_HMI_Status_OutBuzzer,Bool,"""DB_HMI"".Status.OutBuzzer",symbolic access,500 ms,PLC -> HMI,(optional),Physical buzzer output (0.5 s on / 0.5 s off)
+DB_HMI_Status_OutLedRed,Bool,"""DB_HMI"".Status.OutLedRed",symbolic access,500 ms,PLC -> HMI,(optional),Physical red LED output
+DB_HMI_Status_OutLedGreen,Bool,"""DB_HMI"".Status.OutLedGreen",symbolic access,500 ms,PLC -> HMI,(optional),Physical green LED output
+DB_HMI_Status_Reserved,Int,"""DB_HMI"".Status.Reserved",symbolic access,500 ms,PLC -> HMI,(not used),Spare word
+DB_HMI_Status_AlarmWord,Word,"""DB_HMI"".Status.AlarmWord",symbolic access,500 ms,PLC -> HMI,Trigger tag of the discrete alarms,"Bit 0 = Alarm, bit 1 = NOT SensorOK"
+DB_HMI_Command_Setpoint,Real,"""DB_HMI"".Command.Setpoint",symbolic access,"(undefined, written on demand)",HMI -> PLC,Setpoint input I/O field,"Pulse: any value <> 0.0 is applied, clamped to 10..50; PLC writes 0.0 back"
+DB_HMI_Command_Mode,Int,"""DB_HMI"".Command.Mode",symbolic access,"(undefined, written on demand)",HMI -> PLC,"AUTO = 1, MANUAL = 2",Pulse; PLC writes 0 back
+DB_HMI_Command_Relay,Int,"""DB_HMI"".Command.Relay",symbolic access,"(undefined, written on demand)",HMI -> PLC,"RELAY ON = 1, RELAY OFF = 2",Pulse; accepted in MANUAL only; PLC writes 0 back
+DB_HMI_Command_Reset,Int,"""DB_HMI"".Command.Reset",symbolic access,"(undefined, written on demand)",HMI -> PLC,RESET = 1,Pulse; accepted only when T <= SP + 3; PLC writes 0 back
+DB_HMI_Command_Mute,Int,"""DB_HMI"".Command.Mute",symbolic access,"(undefined, written on demand)",HMI -> PLC,MUTE = 1,"Pulse; silences the buzzer, alarm stays latched; PLC writes 0 back"
+DB_HMI_Command_Run,Int,"""DB_HMI"".Command.Run",symbolic access,"(undefined, written on demand)",HMI -> PLC,"START = 1, STOP = 2",Pulse; PLC writes 0 back
+DB_HMI_Command_Test,Int,"""DB_HMI"".Command.Test",symbolic access,"(undefined, written on demand)",HMI -> PLC,TEST = 1,Pulse; starts the 4 s output test; PLC writes 0 back

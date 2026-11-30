@@ -1,0 +1,26 @@
+TYPE "UDT_PS_Status"
+VERSION : 0.1
+   STRUCT
+      Temperature : Real;   // +0.0  HR0  Process temperature in degC (0.0 while SensorOK = FALSE, same as the old gateway)
+      Humidity : Int;   // +4.0  HR1  Relative humidity in % (0 while SensorOK = FALSE)
+      Light : Int;   // +6.0  HR2  Light level in % (0..100)
+      Setpoint : Real;   // +8.0  HR6  Active setpoint in degC
+      Heartbeat : UInt;   // +12.0 HR10 +1 every second, wraps 65535 -> 0
+      LastEvent : Int;   // +14.0 new  Code of the last event (replaces the '#' diagnostic lines of the serial port)
+      Obstacle : Bool;   // +16.0 HR3  Obstacle detected (held 1.5 s)
+      Relay : Bool;   // +16.1 HR4  Relay (fan/pump) logical state
+      ModeAuto : Bool;   // +16.2 HR5  TRUE = AUTO, FALSE = MANUAL
+      Alarm : Bool;   // +16.3 HR7  High-temperature alarm, latched
+      Running : Bool;   // +16.4 HR8  General RUN (FALSE = STOP)
+      SensorOK : Bool;   // +16.5 HR9  Temperature/humidity reading valid
+      AlarmMuted : Bool;   // +16.6 new  Buzzer silenced with MUTE, alarm still latched
+      TestActive : Bool;   // +16.7 new  Output test sequence running
+      OutRelay : Bool;   // +17.0 new  Physical relay output (includes the output test)
+      OutBuzzer : Bool;   // +17.1 new  Physical buzzer output (0.5 s on / 0.5 s off)
+      OutLedRed : Bool;   // +17.2 new  Physical red LED output
+      OutLedGreen : Bool;   // +17.3 new  Physical green LED output
+      Reserved : Int;   // +18.0 Spare word (kept so the original offsets do not move)
+      AlarmWord : Word;   // +20.0 new  Trigger word for the WinCC Comfort discrete alarms: bit 0 = Alarm, bit 1 = NOT SensorOK
+   END_STRUCT;
+
+END_TYPE

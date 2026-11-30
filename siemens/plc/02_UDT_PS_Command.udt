@@ -1,0 +1,13 @@
+TYPE "UDT_PS_Command"
+VERSION : 0.1
+   STRUCT
+      Setpoint : Real;   // +0.0  HR20 New setpoint in degC (any value <> 0.0 is applied, clamped to 10..50)
+      Mode : Int;   // +4.0  HR21 1 = AUTO, 2 = MANUAL
+      Relay : Int;   // +6.0  HR22 1 = ON, 2 = OFF (MANUAL only)
+      Reset : Int;   // +8.0  HR23 1 = alarm reset (only if T is back below SP + 3)
+      Mute : Int;   // +10.0 HR24 1 = silence the buzzer
+      Run : Int;   // +12.0 HR25 1 = RUN, 2 = STOP
+      Test : Int;   // +14.0 HR26 1 = output test
+   END_STRUCT;
+
+END_TYPE

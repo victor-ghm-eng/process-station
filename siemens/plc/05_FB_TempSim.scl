@@ -1,0 +1,118 @@
+FUNCTION_BLOCK "FB_TempSim"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT 
+      CoolerOn : Bool;   // Relay output from the PLC: TRUE = fan/pump running (cooling)
+      CycleTime : Real := 0.1;   // s, period of the calling OB (OB30 = 100 ms)
+      TimeScale : Real := 1.0;   // Speeds the process up (1.0 = real time)
+      AmbientTemp : Real := 32.0;   // degC reached with the relay OFF (heat load)
+      CooledTemp : Real := 20.0;   // degC reached with the relay ON
+      TauHeat : Real := 60.0;   // s, time constant while heating
+      TauCool : Real := 40.0;   // s, time constant while cooling
+      InitialTemp : Real := 24.0;   // degC at start-up and on Reset
+      NominalLight : Int := 60;   // % light level when not overridden
+      Reset : Bool;   // TRUE = restart the model at InitialTemp
+      Ovr_TempEnable : Bool;   // TRUE = hold the model temperature at Ovr_Temp
+      Ovr_Temp : Real := 25.0;   // degC
+      Ovr_HumEnable : Bool;   // TRUE = use Ovr_Hum instead of the computed humidity
+      Ovr_Hum : Real := 50.0;   // %
+      Ovr_LightEnable : Bool;   // TRUE = use Ovr_Light instead of NominalLight
+      Ovr_Light : Int := 60;   // %
+      Ovr_Obstacle : Bool;   // TRUE = obstacle in front of the sensor
+      Ovr_SensorFault : Bool;   // TRUE = the temperature/humidity sensor fails to read
+   END_VAR
+
+   VAR_OUTPUT 
+      Temperature : Real;   // degC
+      Humidity : Real;   // %
+      LightPct : Int;   // %
+      ObstacleRaw : Bool;   // Raw obstacle signal (no hold time, the controller adds it)
+      SensorValid : Bool;   // FALSE = read error
+   END_VAR
+
+   VAR 
+      modelTemp : Real := 24.0;   // State of the first-order model, degC
+      initDone : Bool;   // FALSE until the first call
+   END_VAR
+
+   VAR_TEMP 
+      stepTime : Real;   // Simulated time step, s
+      target : Real;   // Temperature the model is heading to, degC
+      tau : Real;   // Active time constant, s
+      alpha : Real;   // stepTime / tau, limited to 0..1
+      hum : Real;   // Computed humidity, %
+   END_VAR
+
+
+BEGIN
+	// =========================================================================
+	// FB_TempSim - Process model of the Process Station cell
+	// -------------------------------------------------------------------------
+	// Replaces the DHT11, the LDR and the KY-032 of the Arduino version.
+	// In the original station the relay drives a fan/pump that COOLS the cell:
+	// AUTO switches it on when T > SP. So the model works like this:
+	//   relay OFF -> T rises towards AmbientTemp with time constant TauHeat
+	//   relay ON  -> T falls towards CooledTemp with time constant TauCool
+	// First-order discrete model (forward Euler), called from OB30 every
+	// 100 ms with a fixed step, so the dynamics do not depend on the OB1 cycle:
+	//   T(k+1) = T(k) + (target - T(k)) * stepTime / tau
+	// Humidity is a simple function of temperature (warmer = drier), light is
+	// a constant and the obstacle is only driven by the override.
+	// Every signal can be forced with the Ovr_* inputs (see DB_SimIO.Override).
+	// =========================================================================
+	
+	REGION Initialisation
+	    IF #Reset OR NOT #initDone THEN
+	        #modelTemp := #InitialTemp;
+	        #initDone := TRUE;
+	    END_IF;
+	END_REGION
+	
+	REGION Temperature model
+	    #stepTime := #CycleTime * #TimeScale;
+	    
+	    IF #CoolerOn THEN
+	        #target := #CooledTemp;
+	        #tau := #TauCool;
+	    ELSE
+	        #target := #AmbientTemp;
+	        #tau := #TauHeat;
+	    END_IF;
+	    
+	    // Guard against a zero or negative time constant entered online
+	    IF #tau < 0.1 THEN
+	        #tau := 0.1;
+	    END_IF;
+	    
+	    // alpha > 1 would overshoot the target, alpha < 0 would run backwards
+	    #alpha := LIMIT(MN := 0.0, IN := #stepTime / #tau, MX := 1.0);
+	    #modelTemp := #modelTemp + (#target - #modelTemp) * #alpha;
+	    
+	    // The override also moves the model state, so releasing it does not
+	    // make the temperature jump back
+	    IF #Ovr_TempEnable THEN
+	        #modelTemp := #Ovr_Temp;
+	    END_IF;
+	    
+	    #Temperature := #modelTemp;
+	END_REGION
+	
+	REGION Humidity, light, obstacle and sensor status
+	    // About 60 % at 26 degC, 1.5 % less per degree
+	    #hum := 70.0 - 1.5 * (#modelTemp - 20.0);
+	    IF #Ovr_HumEnable THEN
+	        #hum := #Ovr_Hum;
+	    END_IF;
+	    #Humidity := LIMIT(MN := 0.0, IN := #hum, MX := 100.0);
+	    
+	    IF #Ovr_LightEnable THEN
+	        #LightPct := LIMIT(MN := 0, IN := #Ovr_Light, MX := 100);
+	    ELSE
+	        #LightPct := LIMIT(MN := 0, IN := #NominalLight, MX := 100);
+	    END_IF;
+	    
+	    #ObstacleRaw := #Ovr_Obstacle;
+	    #SensorValid := NOT #Ovr_SensorFault;
+	END_REGION
+	
+END_FUNCTION_BLOCK
